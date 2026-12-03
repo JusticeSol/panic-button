@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Panic Button</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <h1>Panic Button</h1>
+        <p>One press (or one suspicious move) sweeps your tokens on every chain to your safe address.</p>
+      </div>
+    </div>
+    <button id="connect" class="btn">Connect wallet</button>
+  </header>
+
+  <main>
+    <section class="hero">
+      <button id="panic" class="panic" disabled>
+        <span>PANIC</span>
+        <small>sweep everything to my safe</small>
+      </button>
+      <p id="panic-hint" class="muted">Connect and protect your tokens first.</p>
+    </section>
+
+    <section id="chains" class="grid"></section>
+
+    <section class="card">
+      <h2>1 · Protect my tokens</h2>
+      <p class="muted">Approves each token to the Guardian on that chain and registers your safe address.
+        Do this once per chain. Changing the safe address later takes 24 hours, so a thief with your key can't redirect it.</p>
+      <label>Safe address <span class="muted">(a wallet whose key is NOT on this device: hardware or cold wallet)</span>
+        <input id="safe" placeholder="0x…" autocomplete="off" />
+      </label>
+      <label>Tripwire threshold <span class="muted">(a transfer of this many tokens or more to an untrusted address triggers a sweep)</span>
+        <input id="threshold" type="number" min="0" step="any" value="100" />
+      </label>
+      <label>Extra token address <span class="muted">(optional, any ERC-20 on the chain)</span>
+        <input id="extra-token" placeholder="0x…" autocomplete="off" />
+      </label>
+      <div class="row">
+        <button class="btn" data-setup="base">Protect on Base Sepolia</button>
+        <button class="btn" data-setup="uni">Protect on Unichain Sepolia</button>
+        <button class="btn ghost" id="faucet">Get demo tokens (this chain)</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2 · Trusted addresses</h2>
+      <p class="muted">Sending to or approving a trusted address never trips the wire. New trust activates after 24 hours; removing trust is instant.</p>
+      <label>Address <input id="trusted" placeholder="0x…" autocomplete="off" /></label>
+      <div class="row">
+        <button class="btn" id="trust-add">Trust (on current chain)</button>
+        <button class="btn ghost" id="trust-remove">Remove trust</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Live activity</h2>
+      <p class="muted">Panics, Reactive Network decisions, and rescues across all chains as they happen.</p>
+      <ol id="feed"></ol>
+    </section>
+
+    <section class="card">
+      <h2>How it protects you, and its limits</h2>
+      <ul class="muted">
+        <li>A contract on Reactive Network watches your protected tokens. If it sees a transfer of at least your threshold to an untrusted address, an approval to an untrusted spender, or the Guardian's approval being revoked, it sweeps every chain within seconds.</li>
+        <li>Anything that weakens protection (new safe address, higher threshold, unprotecting a token, trusting an address, leaving) waits 24 hours.</li>
+        <li>Limits: the thief's first transaction still goes through, and native ETH can't be swept because it can't be approved. The point is to save everything the thief hasn't touched yet, on every chain.</li>
+      </ul>
+    </section>
+  </main>
+
+  <div id="toast" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
