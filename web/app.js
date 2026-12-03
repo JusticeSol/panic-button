@@ -32,7 +32,8 @@ const REASONS = ["manual panic", "large transfer to an untrusted address", "appr
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
-  const n = Object.assign(document.createElement(tag), props);
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k.includes("-") ? n.setAttribute(k, v) : (n[k] = v);
   for (const k of kids) n.append(k);
   return n;
 };
@@ -40,7 +41,7 @@ const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "-");
 const chainById = (id) => CONFIG.chains.find((c) => c.id === Number(id));
 const chainByKey = (k) => CONFIG.chains.find((c) => c.key === k);
 
-const state = { browser: null, signer: null, account: null, chainId: null, info: {}, meta: {} };
+const state = { browser: null, signer: null, account: null, chainId: null, info: {}, meta: {}, alarm: {} };
 const readers = Object.fromEntries(
   [...CONFIG.chains, CONFIG.lasna].map((c) => [c.id, new ethers.JsonRpcProvider(c.rpc, c.id, { staticNetwork: true })]),
 );
@@ -69,12 +70,25 @@ async function run(label, fn) {
   }
 }
 
+const LAMP = { trip: "lamp-red", rescue: "lamp-green", "": "" };
 function feed(kind, chain, text, txHash) {
-  const li = el("li", { className: kind }, el("time", { textContent: new Date().toLocaleTimeString() }));
-  const body = el("span", { textContent: `[${chain.name}] ${text} ` });
-  if (txHash) body.append(el("a", { href: `${chain.explorer}/tx/${txHash}`, target: "_blank", rel: "noopener", textContent: "tx ↗" }));
-  li.append(body);
-  $("#feed").prepend(li);
+  const body = el("span", { textContent: text + " " });
+  if (txHash) {
+    body.append(el("a", { className: "tx", href: `${chain.explorer}/tx/${txHash}`, target: "_blank", rel: "noopener", textContent: "view transaction" }));
+  }
+  $("#feed").prepend(el("li", {},
+    el("span", { className: `lamp ${LAMP[kind] ?? ""}`, "aria-hidden": "true" }),
+    el("time", { textContent: new Date().toLocaleTimeString([], { hour12: false }) }),
+    el("span", { className: "where", textContent: chain.name }),
+    body));
+}
+
+// Zones flash red for a short while after they're swept, like an annunciator in alarm.
+const ALARM_MS = 45000;
+function alarm(chain) {
+  state.alarm[chain.key] = Date.now() + ALARM_MS;
+  render();
+  setTimeout(render, ALARM_MS + 50);
 }
 
 // ------------------------------------------------------------------ wallet
@@ -152,49 +166,99 @@ async function refresh() {
 
 // ------------------------------------------------------------------ render
 
+function zoneState(c, i) {
+  if (!state.account) return ["", "lamp", "Not connected"];
+  if (!i) return ["", "lamp", "Reading…"];
+  if (i.error) return ["", "lamp", "No signal"];
+  if ((state.alarm[c.key] ?? 0) > Date.now()) return ["is-alarm", "lamp lamp-red lamp-blink", "Swept"];
+  if (!i.active) return ["", "lamp", "Not protected"];
+  if (i.pending.safeAt > 0n || i.pending.thresholdAt > 0n || i.pending.exitAt > 0n) return ["is-pending", "lamp lamp-amber", "Change pending"];
+  return ["is-normal", "lamp lamp-green", "Normal"];
+}
+
+const when = (s) => new Date(Number(s) * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
 function render() {
   const wrap = $("#chains");
   wrap.replaceChildren();
   let anyActive = false;
   for (const c of CONFIG.chains) {
     const i = state.info[c.key];
-    const card = el("article", { className: "card chain" });
-    const badge = el("span", { className: "badge" });
-    card.append(el("h3", {}, el("span", { textContent: c.name + (state.chainId === c.id ? " · current" : "") }), badge));
-    if (!i) { wrap.append(card); continue; }
-    if (i.error) { badge.textContent = "unreachable"; card.append(el("p", { className: "muted", textContent: i.error })); wrap.append(card); continue; }
+    const [zoneClass, lampClass, label] = zoneState(c, i);
+    const zone = el("article", { className: `zone ${zoneClass}` });
+    zone.append(el("div", { className: "zone-head" },
+      el("span", { className: lampClass, "aria-hidden": "true" }),
+      el("h3", { textContent: c.name + (state.chainId === c.id ? " (your wallet is here)" : "") }),
+      el("span", { className: "zone-state", textContent: label })));
+    wrap.append(zone);
+    if (!i) continue;
+    if (i.error) { zone.append(el("p", { className: "zone-empty", textContent: `Couldn't reach ${c.name}: ${i.error}` })); continue; }
     anyActive ||= i.active;
-    badge.textContent = i.active ? "protected" : "not protected";
-    badge.className = "badge " + (i.active ? "on" : "");
 
-    const kv = el("dl", { className: "kv" });
-    const add = (k, v) => kv.append(el("dt", { textContent: k }), el("dd", { textContent: v }));
     if (i.active) {
-      add("Safe", i.safe);
-      add("Threshold", ethers.formatUnits(i.threshold, 18));
-      if (i.pending.safeAt > 0n) add("Pending safe", `${i.pending.pendingSafe} at ${new Date(Number(i.pending.safeAt) * 1000).toLocaleString()}`);
-      if (i.pending.exitAt > 0n) add("Leaving", new Date(Number(i.pending.exitAt) * 1000).toLocaleString());
+      const dl = el("dl");
+      const add = (k, v, mono) => dl.append(el("dt", { textContent: k }), el("dd", { className: mono ? "hex" : "", textContent: v }));
+      add("Safe", i.safe, true);
+      add("Tripwire", `${Number(ethers.formatUnits(i.threshold, 18)).toLocaleString()} tokens`);
+      if (i.pending.safeAt > 0n) add("New safe", `${short(i.pending.pendingSafe)} from ${when(i.pending.safeAt)}`);
+      if (i.pending.thresholdAt > 0n) add("New tripwire", `${ethers.formatUnits(i.pending.pendingThreshold, 18)} from ${when(i.pending.thresholdAt)}`);
+      if (i.pending.exitAt > 0n) add("Leaving", `from ${when(i.pending.exitAt)}`);
+      zone.append(dl);
+    } else {
+      zone.append(el("p", { className: "zone-empty", textContent: `Use "Protect on ${c.name}" below to arm this zone.` }));
     }
-    card.append(kv);
 
-    const table = el("table", {}, el("tr", {}, ...["Token", "Balance", "Approved", "Guarded"].map((h) => el("th", { textContent: h }))));
+    if (!i.tokens.length) continue;
+    const head = el("tr", {},
+      el("th", { textContent: "Token" }),
+      el("th", { className: "num", textContent: "In wallet" }),
+      el("th", { className: "num hide-sm", textContent: "Approved" }),
+      el("th", { className: "num", textContent: "Guarded" }));
+    const table = el("table", {}, head);
     for (const t of i.tokens) {
-      const approved = t.allow >= ethers.MaxUint256 / 2n ? "unlimited" : ethers.formatUnits(t.allow, t.decimals);
+      const approved = t.allow >= ethers.MaxUint256 / 2n ? "Unlimited" : Number(ethers.formatUnits(t.allow, t.decimals)).toLocaleString();
       table.append(el("tr", {},
         el("td", { textContent: t.symbol, title: t.address }),
         el("td", { className: "num", textContent: Number(ethers.formatUnits(t.bal, t.decimals)).toLocaleString() }),
-        el("td", { className: "num", textContent: approved }),
-        el("td", { className: t.prot ? "ok" : "muted", textContent: t.prot ? "yes" : "no" })));
+        el("td", { className: "num hide-sm", textContent: approved }),
+        el("td", { className: `num ${t.prot ? "guard-on" : "guard-off"}`, textContent: t.prot ? "Yes" : "No" })));
     }
-    card.append(table);
-    wrap.append(card);
+    zone.append(table);
   }
+
   const cur = chainById(state.chainId);
-  const curActive = cur && state.info[cur.key]?.active;
-  $("#panic").disabled = !curActive;
-  $("#panic-hint").textContent = curActive
-    ? `Sweeps ${cur.name} right now; Reactive Network sweeps your other chains within seconds.`
-    : anyActive ? "Switch your wallet to a chain where you're protected." : "Connect and protect your tokens first.";
+  const armed = Boolean(cur && state.info[cur.key]?.active);
+  $("#cover").disabled = !armed;
+  if (!armed) closeCover();
+  $("#panic-hint").textContent = !state.account
+    ? "Connect your wallet to arm the button."
+    : armed
+      ? `Your wallet is on ${cur.name}. Pressing sweeps it in the same transaction, then Reactive Network sweeps your other zones.`
+      : anyActive
+        ? "Switch your wallet to a chain where you're protected to arm the button."
+        : "Protect your tokens below to arm the button.";
+}
+
+// ------------------------------------------------------------------ call point: lift cover, then press
+
+let coverTimer;
+function openCover() {
+  $("#callpoint").classList.add("open");
+  $("#cover").setAttribute("aria-expanded", "true");
+  $("#cover").tabIndex = -1;
+  $("#panic").disabled = false;
+  $("#panic").tabIndex = 0;
+  $("#panic").focus();
+  clearTimeout(coverTimer);
+  coverTimer = setTimeout(closeCover, 10000); // drops back over the button if not pressed
+}
+function closeCover() {
+  clearTimeout(coverTimer);
+  $("#callpoint").classList.remove("open");
+  $("#cover").setAttribute("aria-expanded", "false");
+  $("#cover").tabIndex = 0;
+  $("#panic").disabled = true;
+  $("#panic").tabIndex = -1;
 }
 
 // ------------------------------------------------------------------ actions
@@ -231,10 +295,20 @@ async function setup(chain) {
 
 async function panic() {
   const chain = chainById(state.chainId);
-  const signer = await useChain(chain);
-  const tx = await new ethers.Contract(chain.guardian, GUARDIAN_ABI, signer).panic();
-  feed("trip", chain, "PANIC sent", tx.hash);
-  await tx.wait();
+  const push = $("#panic");
+  clearTimeout(coverTimer);
+  push.classList.add("busy");
+  push.textContent = "Sweeping…";
+  try {
+    const signer = await useChain(chain);
+    const tx = await new ethers.Contract(chain.guardian, GUARDIAN_ABI, signer).panic();
+    feed("trip", chain, "You pressed the panic button.", tx.hash);
+    await tx.wait();
+  } finally {
+    push.classList.remove("busy");
+    push.textContent = "Sweep now";
+    closeCover();
+  }
 }
 
 async function faucet() {
@@ -285,18 +359,24 @@ function startFeed() {
 }
 
 async function onLog(s, ev, log) {
-  if (ev.name === "Panic") return feed("trip", s.chain, "Panic: swept this chain in the same transaction", log.transactionHash);
+  if (ev.name === "Panic") {
+    alarm(s.chain);
+    return feed("trip", s.chain, "Panic received. This chain was swept in the same transaction.", log.transactionHash);
+  }
   if (ev.name === "Tripped") {
     const origin = chainById(ev.args.originChainId);
-    return feed("trip", s.chain, `Reactive Network tripped: ${REASONS[Number(ev.args.reason)] ?? "?"} on ${origin?.name ?? ev.args.originChainId}`, log.transactionHash);
+    return feed("trip", s.chain, `Reactive Network decided to sweep: ${REASONS[Number(ev.args.reason)] ?? "unknown reason"} on ${origin?.name ?? ev.args.originChainId}.`, log.transactionHash);
   }
   if (ev.name === "RescueRequested") {
-    return feed("", s.chain, `Rescue callback requested for ${chainById(ev.args.chainId)?.name ?? ev.args.chainId}`, log.transactionHash);
+    return feed("", s.chain, `Sent a rescue to ${chainById(ev.args.chainId)?.name ?? ev.args.chainId}.`, log.transactionHash);
   }
   if (ev.name === "Rescued") {
     const m = await tokenMeta(s.chain, ev.args.token);
     const amt = Number(ethers.formatUnits(ev.args.amount, m.decimals)).toLocaleString();
-    feed("rescue", s.chain, ev.args.success ? `Rescued ${amt} ${m.symbol} to ${short(ev.args.safe)}` : `Rescue of ${m.symbol} failed`, log.transactionHash);
+    alarm(s.chain);
+    feed(ev.args.success ? "rescue" : "trip", s.chain,
+      ev.args.success ? `Moved ${amt} ${m.symbol} to your safe ${short(ev.args.safe)}.` : `Couldn't move ${m.symbol}: the token refused the transfer.`,
+      log.transactionHash);
     refresh();
   }
 }
@@ -304,7 +384,9 @@ async function onLog(s, ev, log) {
 // ------------------------------------------------------------------ wire up
 
 $("#connect").onclick = () => connect().catch((e) => toast(e.shortMessage || e.message, true));
-$("#panic").onclick = () => run("Panic", panic);
+$("#cover").onclick = openCover;
+$("#panic").onclick = () => run("Sweep", panic);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCover(); });
 $("#faucet").onclick = () => run("Mint demo tokens", faucet);
 $("#trust-add").onclick = () => run("Trust address", () => trust(true));
 $("#trust-remove").onclick = () => run("Remove trust", () => trust(false));
@@ -312,4 +394,5 @@ document.querySelectorAll("[data-setup]").forEach((b) => {
   b.onclick = () => run(`Protect on ${chainByKey(b.dataset.setup).name}`, () => setup(chainByKey(b.dataset.setup)));
 });
 if (!CONFIG.reactive) toast("web/config.js has no addresses yet. Run script/deploy.sh first.", true);
+render();
 setInterval(() => state.account && refresh(), 10000);
