@@ -105,7 +105,8 @@ The Unichain Guardian has the same address as PanicReactive only because both we
 Requirements: [Foundry](https://getfoundry.sh), Git Bash on Windows (or any POSIX shell), and Node for the web page.
 
 ```bash
-forge install                 # forge-std + reactive-lib-omni
+git clone --recursive https://github.com/JusticeSol/panic-button && cd panic-button
+                              # (already cloned? git submodule update --init)
 forge test                    # 14 tests, including the full event → react → callback → rescue loop
 cp .env.example .env          # add keys + safe address (testnet wallets only)
 bash script/deploy.sh         # deploys to Lasna, Base Sepolia, Unichain Sepolia and wires them together
