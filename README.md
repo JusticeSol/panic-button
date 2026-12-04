@@ -4,6 +4,10 @@
 
 Built for the Reactive Omni Buildathon, *Set It and Forget It* track.
 
+**Demo video (2:48):** https://youtu.be/WkcR1Jk4PnU
+
+[![Panic Button demo video](https://img.youtube.com/vi/WkcR1Jk4PnU/maxresdefault.jpg)](https://youtu.be/WkcR1Jk4PnU)
+
 You approve your tokens to a Guardian contract once on each chain and choose a safe address (a hardware or cold wallet). After that, one of two things moves every protected token on Base Sepolia **and** Unichain Sepolia to your safe:
 
 - **You press panic** on any chain. That chain is swept in the same transaction, and Reactive Network sweeps the others.

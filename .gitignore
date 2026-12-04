@@ -3,3 +3,4 @@ cache/
 broadcast/*/31337/
 .env
 node_modules/
+video/
