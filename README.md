@@ -4,6 +4,8 @@
 
 Built for the Reactive Omni Buildathon, *Set It and Forget It* track.
 
+**Live app:** https://panic-button-web.vercel.app/ (testnet; connect a browser wallet on Base Sepolia or Unichain Sepolia)
+
 **Demo video (2:48):** https://youtu.be/WkcR1Jk4PnU
 
 [![Panic Button demo video](https://img.youtube.com/vi/WkcR1Jk4PnU/maxresdefault.jpg)](https://youtu.be/WkcR1Jk4PnU)
